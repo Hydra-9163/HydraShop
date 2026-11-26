@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Uploads do sistema
 wwwroot/uploads/
+
+# Banco SQLite local e backups
+App_Data/

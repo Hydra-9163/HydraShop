@@ -17,8 +17,25 @@ builder.Services.Configure<FormOptions>(options =>
     options.ValueCountLimit = int.MaxValue; // sem limite de quantidade de arquivos
 });
 
+// Banco local: um único arquivo SQLite em App_Data/hydrashop.db (sem servidor, sem Railway).
+// Os dados persistem entre execuções; para "exportar", basta copiar esse arquivo (ou a pasta App_Data).
+var dataDir = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
+Directory.CreateDirectory(dataDir);
+var dbPath = Path.Combine(dataDir, "hydrashop.db");
+
+// Backup automático a cada inicialização (mantém os 10 mais recentes), feito antes de abrir o banco.
+if (File.Exists(dbPath) && new FileInfo(dbPath).Length > 0)
+{
+    var backupDir = Path.Combine(dataDir, "backups");
+    Directory.CreateDirectory(backupDir);
+    File.Copy(dbPath, Path.Combine(backupDir, $"hydrashop-{DateTime.Now:yyyyMMdd-HHmmss}.db"));
+    foreach (var old in new DirectoryInfo(backupDir).GetFiles("hydrashop-*.db")
+                 .OrderByDescending(f => f.CreationTimeUtc).Skip(10))
+        old.Delete();
+}
+
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlite($"Data Source={dbPath}"));
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     {
@@ -83,7 +100,12 @@ app.MapControllerRoute(
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    await db.Database.MigrateAsync();
+    // As migrations antigas eram específicas do PostgreSQL. Enquanto não houver migrations de SQLite,
+    // o esquema é criado direto a partir dos models.
+    if (db.Database.GetMigrations().Any())
+        await db.Database.MigrateAsync();
+    else
+        await db.Database.EnsureCreatedAsync();
 }
 
 // Executar IdentitySeeder após as migrations
